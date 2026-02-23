@@ -8,6 +8,9 @@ beam is structured as a pipeline of concurrent components communicating through 
 [Scanner goroutine pool]
         │  chan FileTask (buffered, size = 2 × workers)
         ▼
+[Batcher]  (beam:// only — coalesces small files into batch RPCs)
+        │
+        ▼
 [Worker goroutine pool]  ──→  [Stats Collector]  ──→  [UI renderer]
         │
         ▼  (if --verify)
@@ -17,6 +20,8 @@ beam is structured as a pipeline of concurrent components communicating through 
 ### Scanner
 
 The scanner walks source directories using a pool of goroutines. As soon as a file is discovered, it's emitted as a `FileTask` on a buffered channel — copying begins before the full directory tree is walked. This is a significant improvement over rsync, which builds the complete file list before transferring.
+
+For beam protocol destinations, the scanner pre-walks the destination via a streaming `Walk` RPC and builds a `DstIndex` map. This allows O(1) skip detection (mtime + size match) without per-file `Stat` RPCs, eliminating a major source of network latency for incremental transfers.
 
 ### Workers
 
@@ -119,6 +124,11 @@ The handshake includes capability signaling:
 
 - `NativeHash` — server can compute BLAKE3 hashes server-side (avoids transferring file data for verification)
 - `DeltaTransfer` — server supports ComputeSignature/MatchBlocks/ApplyDelta RPCs for server-side delta operations
+- `BatchWrite` — server supports `WriteFileBatchReq` for bundling multiple small files into a single RPC
+
+### Path Translation
+
+Beam endpoints translate between client-relative and server-relative paths using a `pathPrefix` derived from the daemon root (returned during handshake) and the user-specified path. For example, if the daemon serves `/` and the user connects to `beam://host/home/thudd/data`, the path prefix is `home/thudd/data`. All client-side relative paths are prefixed before sending to the server, and server responses are stripped back to client-relative paths.
 
 ## Event System
 

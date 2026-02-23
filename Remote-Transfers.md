@@ -106,3 +106,11 @@ The beam protocol supports server-side delta operations via three RPCs:
 - **ApplyDelta** — daemon applies delta operations to reconstruct the file
 
 This means block matching runs on the server with direct disk access, avoiding the overhead of transferring full block signatures over the network.
+
+### Batch Small-File RPC
+
+When transferring many small files (< 64 KB each) to a beam daemon, beam automatically batches them into single RPC calls (`WriteFileBatchReq`). Up to 100 files or 4 MB of data are bundled per batch. The server processes each file atomically (temp file + rename) and returns per-file results. This reduces per-file round-trips from 5 to 1/N.
+
+### Destination Index
+
+Before scanning, beam pre-walks the destination directory via a streaming `Walk` RPC and builds a local map of existing files. Skip detection (mtime + size match) uses O(1) map lookups instead of per-file `Stat` RPCs, eliminating the dominant source of latency for incremental transfers of many files.
